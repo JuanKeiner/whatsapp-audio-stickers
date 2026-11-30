@@ -9,12 +9,12 @@
 <br>
 
 [![Chrome extension](https://img.shields.io/badge/Chrome-Extension_(MV3)-00a884?style=for-the-badge&logo=googlechrome&logoColor=white)](#install-in-60-seconds)
-[![Firefox add-on](https://img.shields.io/badge/Firefox-Add--on-ff7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white)](#firefox)
+[![Get it on Firefox](https://img.shields.io/badge/Firefox-Get_the_add--on-ff7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/firefox/addon/audio-stickers-for-whatsapp/)
 [![Arabic and English](https://img.shields.io/badge/Arabic_%2B_English-RTL_ready-075e54?style=for-the-badge&logo=googletranslate&logoColor=white)](#arabic-and-english)
 [![Privacy](https://img.shields.io/badge/Privacy-100%25_in_your_browser-25d366?style=for-the-badge)](#privacy)
 [![GitHub stars](https://img.shields.io/github/stars/KaraBala10/whatsapp-audio-stickers?style=for-the-badge&color=f5b301&logo=github)](https://github.com/KaraBala10/whatsapp-audio-stickers/stargazers)
 
-[**Install**](#install-in-60-seconds) · [**How it works**](#how-it-works) · [**Features**](#features) · [**FAQ**](#faq)
+[**Install**](#install-in-60-seconds) · [**Firefox Add-ons**](https://addons.mozilla.org/firefox/addon/audio-stickers-for-whatsapp/) · [**How it works**](#how-it-works) · [**Features**](#features) · [**FAQ**](#faq)
 
 </div>
 
@@ -113,6 +113,9 @@ Every conversion runs in your browser. No server, no account, no tracking.
 
 ## Install in 60 seconds
 
+> [!TIP]
+> **On Firefox?** Install it in one click from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/audio-stickers-for-whatsapp/). It updates itself. [More below](#firefox).
+
 1. **Download** this repository: click **Code → Download ZIP** above and unzip it (or `git clone https://github.com/KaraBala10/whatsapp-audio-stickers.git`).
 2. Open `chrome://extensions` in Chrome, Edge, Brave or any Chromium browser.
 3. Turn on **Developer mode** (top right).
@@ -126,13 +129,25 @@ Every conversion runs in your browser. No server, no account, no tracking.
 
 Needs Firefox 140 or newer.
 
+<a href="https://addons.mozilla.org/firefox/addon/audio-stickers-for-whatsapp/"><img src="https://img.shields.io/badge/Get_the_add--on-Firefox_Add--ons-ff7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white" alt="Get the add-on on Firefox Add-ons"></a>
+
+1. Open the [Audio Stickers for WhatsApp page on Firefox Add-ons](https://addons.mozilla.org/firefox/addon/audio-stickers-for-whatsapp/).
+2. Click **Add to Firefox**, then **Add**.
+3. Open [web.whatsapp.com](https://web.whatsapp.com), then click the extension icon in the toolbar.
+
+Firefox keeps it up to date automatically.
+
+<details>
+<summary>Load it from source instead (for developers)</summary>
+<br>
+
 1. Download this repository as above.
 2. Open `about:debugging#/runtime/this-firefox` in Firefox.
 3. Click **Load Temporary Add-on…** and choose the `manifest.json` file inside the folder.
 4. Open [web.whatsapp.com](https://web.whatsapp.com), then click the extension icon in the toolbar.
 
-> [!NOTE]
-> Firefox removes temporary add-ons when it closes, so you need to load it again after restarting Firefox.
+Firefox removes temporary add-ons when it closes, so you need to load it again after restarting Firefox.
+</details>
 
 ## How it works
 
@@ -192,7 +207,7 @@ Open the chat you want to send to, then press <b>Send</b> again. Or choose <b>Sa
 <details>
 <summary><b>The panel doesn't open.</b></summary>
 <br>
-Reload the WhatsApp Web page (F5). After updating the extension, always press its reload button in <code>chrome://extensions</code> (or <code>about:debugging</code> in Firefox) and then reload WhatsApp Web.
+Reload the WhatsApp Web page (F5). If you loaded the extension from source, after updating it press its reload button in <code>chrome://extensions</code> (or <code>about:debugging</code> in Firefox) and then reload WhatsApp Web.
 </details>
 
 <details>
