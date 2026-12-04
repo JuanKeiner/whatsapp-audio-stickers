@@ -19,6 +19,11 @@
       pickSound: "اختر ملف الصوت", pickSoundHint: "MP3، M4A، WAV… أو فيديو",
       pickGif: "اختر GIF أو فيديو", pickGifHint: "صوت الفيديو لن يُستخدم",
       change: "تغيير", reading: "جارِ القراءة…", silent: " · يبدو بلا صوت",
+      linkPh: "أو الصق رابط يوتيوب", linkGo: "جلب", linkBad: "هذا ليس رابطاً. الصق رابطاً يبدأ بـ https://",
+      linkResolving: "البحث عن الفيديو…", linkDownloading: (p) => `جارِ التنزيل… ${p}%`, linkMerging: "دمج الصورة والصوت…",
+      linkTransfer: (p) => `التحميل إلى اللوحة… ${p}%`, linkLive: "لا يمكن استخدام البث المباشر.",
+      linkNoHelper: "مساعد يوتيوب لا يعمل على هذا الكمبيوتر. شغّله (انظر «YouTube links» في README) ثم حاول مجدداً.",
+      linkReload: "تم تحديث الإضافة. أعد تحميل واتساب ويب ثم حاول مجدداً.", linkFailed: "تعذّر التنزيل: ",
       play: "تشغيل", stop: "إيقاف", from: "من", to: "إلى", startTitle: "البداية", endTitle: "النهاية",
       videoHint: "اسحب الطرفين لتحديد الجزء. الأفضل 10 ثوانٍ أو أقل.",
       animNote: "صورة متحركة: سنستخدم أول إطار فقط. لتتحرك استخدم تبويب GIF.",
@@ -50,6 +55,11 @@
       pickSound: "Choose a sound file", pickSoundHint: "MP3, M4A, WAV… or a video",
       pickGif: "Choose a GIF or video", pickGifHint: "The video's own sound is not used",
       change: "Change", reading: "Reading…", silent: " · seems silent",
+      linkPh: "Or paste a YouTube link", linkGo: "Get", linkBad: "That isn't a link. Paste one that starts with https://",
+      linkResolving: "Looking up the video…", linkDownloading: (p) => `Downloading… ${p}%`, linkMerging: "Joining picture and sound…",
+      linkTransfer: (p) => `Loading into the panel… ${p}%`, linkLive: "Live streams can't be used.",
+      linkNoHelper: "The YouTube helper isn't running on this computer. Start it (see “YouTube links” in the README) and try again.",
+      linkReload: "The extension was updated. Reload WhatsApp Web and try again.", linkFailed: "Couldn't download it: ",
       play: "Play", stop: "Stop", from: "From", to: "to", startTitle: "Start", endTitle: "End",
       videoHint: "Drag the two ends to choose the part. 10 seconds or less works best.",
       animNote: "Animated image: only the first frame is used here. Use the GIF tab to keep it moving.",
@@ -205,7 +215,11 @@
   .sec:not(:disabled):hover { border-color: var(--accent); color: var(--accent); }
   .link { border: none; background: none; color: var(--muted); font-size: 12.5px; padding: 4px; display: inline-flex; align-items: center; gap: 5px; }
   .link:hover { color: var(--accent); }
-  input[type=text] { width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
+  .linkrow { flex-wrap: nowrap; margin-bottom: 0; }
+  .linkrow input { flex: 1; min-width: 0; }
+  .linkrow .sec { flex: none; }
+  .muted.err { color: var(--err); }
+  input[type=text], input[type=url] { width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
   input[type=range] { width: 100%; margin: 6px 0 0; accent-color: var(--accent); }
   video.crop { width: 220px; height: 220px; max-height: none; margin-inline: auto; object-fit: cover; cursor: grab; touch-action: none; }
   video.crop.dragging { cursor: grabbing; }
@@ -567,7 +581,64 @@
     const section = (n, title, ...body) => h("section", { class: "off" }, h("h3", null, h("span", { class: "n" }, String(n)), title), ...body);
 
     // File picker: click or drag and drop.
-    function makePicker(ic, label, accept, hint) {
+    function makeLinkRow(onFile) {
+      const input = h("input", { type: "url", placeholder: L.linkPh, spellcheck: false, autocomplete: "off", dir: "ltr" });
+      const go = btn("sec", "download", L.linkGo);
+      const info = h("div", { class: "muted", style: "display:none;margin-top:6px" });
+      const el = h("div", null, h("div", { class: "row linkrow" }, input, go), info);
+      let ac = null;
+      const say = (text, err = false) => {
+        info.style.display = text ? "" : "none";
+        info.textContent = text || "";
+        info.classList.toggle("err", err);
+      };
+      const pct = (x) => Math.round(Math.max(0, Math.min(1, x)) * 100);
+      const stageText = (stage, frac) =>
+        stage === "downloading" ? L.linkDownloading(pct(frac))
+          : stage === "merging" ? L.linkMerging
+            : stage === "transfer" ? L.linkTransfer(pct(frac))
+              : L.linkResolving;
+      const errText = (e) =>
+        e.code === "no-helper" ? L.linkNoHelper
+          : e.code === "extension" ? L.linkReload
+            : e.code === "bad-url" ? L.linkBad
+              : e.code === "live" ? L.linkLive
+                : L.linkFailed + (e.message || "");
+      const setRunning = (on) => {
+        input.disabled = on;
+        go.setLabel(on ? "stop" : "download", on ? L.cancel : L.linkGo);
+      };
+      const hostOf = (u) => { try { return new URL(u).hostname; } catch (e) { return ""; } };
+      const start = async () => {
+        if (ac) { ac.abort(); return; }
+        const url = input.value.trim();
+        if (!/^https?:\/\/\S+$/i.test(url)) { say(L.linkBad, true); return; }
+        ac = new AbortController();
+        setRunning(true);
+        say(L.linkResolving);
+        log("info", "ui:link-pedido", { sitio: hostOf(url) });
+        try {
+          const f = await WAAS.youtube.fetch(url, { signal: ac.signal, onProgress: (stage, frac) => say(stageText(stage, frac)) });
+          log("info", "ui:link-listo", { bytes: f.size, tipo: f.type });
+          say("");
+          ac = null;
+          setRunning(false);
+          onFile(f);
+        } catch (e) {
+          if (e && e.name === "AbortError") say(L.aborted);
+          else { log("warn", "ui:link-error", { codigo: e && e.code, mensaje: e && e.message }); say(errText(e || {}), true); }
+        } finally {
+          ac = null;
+          setRunning(false);
+        }
+      };
+      go.addEventListener("click", start);
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); if (!ac) start(); } });
+      input.addEventListener("input", () => { if (!ac) say(""); });
+      return { el };
+    }
+
+    function makePicker(ic, label, accept, hint, { link = false } = {}) {
       const input = h("input", { type: "file", accept, style: "display:none" });
       const icWrap = h("span", null, icon("upload", 26));
       const dt = h("span", { class: "dt", textContent: label });
@@ -577,6 +648,7 @@
       const box = h("div", { class: "drop", role: "button", tabIndex: 0 }, icWrap, textCol, chg, input);
       let handler = null;
       const pick = (f) => { if (f && handler && !G.busy) handler(f); };
+      const linkRow = link ? makeLinkRow(pick) : null;
       const setIcon = (name, size) => { icWrap.textContent = ""; icWrap.append(icon(name, size)); };
       box.addEventListener("click", (e) => { if (e.target !== input && !G.busy) input.click(); });
       box.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
@@ -585,7 +657,7 @@
       box.addEventListener("drop", (e) => { e.preventDefault(); box.classList.remove("over"); pick(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
       input.addEventListener("change", () => { const f = input.files && input.files[0]; input.value = ""; pick(f); });
       return {
-        el: box,
+        el: linkRow ? h("div", null, box, linkRow.el) : box,
         reading(f) { box.classList.remove("err"); dt.textContent = f.name; info.textContent = L.reading; },
         set(f, d) { box.classList.add("has"); box.classList.remove("err"); setIcon(ic, 22); chg.style.display = ""; dt.textContent = f.name; info.textContent = d; },
         fail(msg) { box.classList.remove("has"); box.classList.add("err"); setIcon("upload", 26); chg.style.display = "none"; dt.textContent = label; info.textContent = msg; },
@@ -594,7 +666,7 @@
     }
 
     function makeAudioSource(onChange) {
-      const picker = makePicker("music", L.pickSound, "audio/*,video/*,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac,.mp4,.mov,.webm", L.pickSoundHint);
+      const picker = makePicker("music", L.pickSound, "audio/*,video/*,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac,.mp4,.mov,.webm", L.pickSoundHint, { link: true });
       const trimmer = makeTrimmer("audio");
       const wrap = h("div", { style: "display:none" }, trimmer.el);
       const s = { file: null };
@@ -919,7 +991,7 @@
 
     // ============================================================ video with its own sound
     function videoForm() {
-      const picker = makePicker("video", L.pickVideo, "video/*,.mov,.mp4,.webm,.mkv", L.pickVideoHint);
+      const picker = makePicker("video", L.pickVideo, "video/*,.mov,.mp4,.webm,.mkv", L.pickVideoHint, { link: true });
       const trimmer = makeTrimmer("video", L.videoHint);
       const s = { file: null };
       const changed = () => form.refresh();
@@ -1010,7 +1082,7 @@
 
     // ============================================================ GIF or video + another sound
     function mixForm() {
-      const picker = makePicker("gif", L.pickGif, "video/*,image/gif,image/webp,image/apng,.gif,.mov,.mp4,.webm,.mkv", L.pickGifHint);
+      const picker = makePicker("gif", L.pickGif, "video/*,image/gif,image/webp,image/apng,.gif,.mov,.mp4,.webm,.mkv", L.pickGifHint, { link: true });
       const vTrim = makeTrimmer("video");
       vTrim.setMuted(true);
       const vWrap = h("div", { style: "display:none" }, vTrim.el);
