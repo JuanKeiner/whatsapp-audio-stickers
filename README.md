@@ -43,7 +43,7 @@
 <td width="33%" valign="top">
 
 ### Trim with your eyes
-A live preview and a waveform show exactly what you get. Drag two handles, press play, done.
+A live preview and a waveform show exactly what you get. Drag two handles, press play, done. Cropping to a square? Drag the video to choose which part stays.
 
 </td>
 <td width="33%" valign="top">
@@ -76,8 +76,8 @@ A full Arabic interface with a real right-to-left layout, and English. Switch wi
 <tr>
 <td valign="top">
 
-### Drag and drop
-Drop a file straight onto the panel. MP4, MOV, WebM, GIF, PNG, JPG, MP3, M4A, WAV and more.
+### Drag and drop, or paste a link
+Drop a file straight onto the panel (MP4, MOV, WebM, GIF, PNG, JPG, MP3, M4A, WAV and more), or paste a YouTube link. [Links need a small helper.](#youtube-links)
 
 </td>
 <td valign="top">
@@ -149,6 +149,36 @@ Firefox keeps it up to date automatically.
 Firefox removes temporary add-ons when it closes, so you need to load it again after restarting Firefox.
 </details>
 
+## YouTube links
+
+Paste a YouTube link (or a link from any site [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports) under **Choose a video**, press **Get**, and the video loads into the panel as if you had picked the file. Trimming, cropping and sending work the same.
+
+A browser can't download from YouTube on its own, so a small helper runs on your computer and does it with yt-dlp. The extension talks to it at `127.0.0.1:47615`.
+
+> [!NOTE]
+> This is only in this fork. The version on Firefox Add-ons doesn't have it: load the extension from source as described above.
+
+**You need** Python 3.10 or newer, `ffmpeg`, and `node` or `deno` (yt-dlp uses them to read YouTube).
+
+**Linux:** run the installer once. It creates a virtual environment in `helper/.venv` and sets the helper up as a systemd user service, so it starts with your session.
+
+```sh
+helper/install.sh
+```
+
+**macOS or Windows:** install yt-dlp and leave the helper running while you use the panel.
+
+```sh
+python3 -m pip install "yt-dlp[default]"
+python3 helper/youtube_helper.py
+```
+
+**How it picks the quality:** 720p for videos up to 5 minutes, 480p up to 20 minutes and 360p for longer ones, at 30 fps when available. A sticker is at most 512 px, so more would only make the download slower. Downloads are kept in `~/.cache/waas-youtube` for 24 hours, so getting the same link again is instant.
+
+**When YouTube stops working:** YouTube changes often and yt-dlp catches up within days. Run `helper/install.sh` again (or `pip install -U "yt-dlp[default]"`) to update it.
+
+**If the panel says the helper isn't running:** check it with `systemctl --user status waas-youtube` and its log with `journalctl --user -u waas-youtube`.
+
 ## How it works
 
 ```mermaid
@@ -180,6 +210,7 @@ Under the hood:
 ## Privacy
 
 - **No server.** All conversion runs locally in your browser tab.
+- **YouTube links** go only to the helper on your own computer. It listens on `127.0.0.1` only and refuses requests that don't come from the extension, so websites can't use it.
 - **No data collection.** The extension only asks for access to `web.whatsapp.com` and local storage.
 - Files go to WhatsApp only when you press **Send**, the same way a normal message does.
 - The troubleshooting log stays on your computer and hides phone numbers.
@@ -228,15 +259,19 @@ Up-to-date Chrome, Edge, Brave and other Chromium browsers, and Firefox 140 or n
 whatsapp-audio-stickers/
 ├── manifest.json     extension settings (Manifest V3)
 ├── _locales/         extension name in Arabic and English
-├── background.js     toolbar button
+├── background.js     toolbar button, and talks to the YouTube helper
 ├── log.html, log.js  log page
 ├── icons/            extension icons
 ├── assets/           README images
+├── helper/
+│   ├── youtube_helper.py   local helper that downloads links with yt-dlp
+│   └── install.sh          installs it as a systemd user service (Linux)
 └── src/
     ├── ui.js         the panel (all Arabic and English texts are at the top)
     ├── convert.js    video/image/audio → sticker, in the browser
     ├── wa.js         sending through WhatsApp Web
-    ├── bridge.js     saves the log
+    ├── youtube.js    asks for a link's video, from the page
+    ├── bridge.js     saves the log, and passes links and videos to background.js
     ├── logger.js     log
     └── main.js       startup
 ```
