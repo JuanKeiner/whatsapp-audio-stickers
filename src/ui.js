@@ -23,7 +23,7 @@
       videoHint: "اسحب الطرفين لتحديد الجزء. الأفضل 10 ثوانٍ أو أقل.",
       animNote: "صورة متحركة: سنستخدم أول إطار فقط. لتتحرك استخدم تبويب GIF.",
       staticImage: "هذه صورة ثابتة. استخدم تبويب «صورة».",
-      shape: "شكل الملصق", fit: "كامل مع حواف شفافة", crop: "قص لملء المربع",
+      shape: "شكل الملصق", fit: "كامل مع حواف شفافة", crop: "قص لملء المربع", cropPos: "موضع القص (أو اسحب الفيديو)",
       quality: "الجودة", qualityHint: "تُختار تلقائياً. لاختيارها بنفسك اعرض الخيارات واختر مربعاً (الأرقام بالكيلوبايت).",
       showOptions: "اعرض الخيارات", staleGrid: "تغيّر شيء: سنختار الجودة تلقائياً.", recommended: "★ = المقترح",
       notAvailable: "غير متاح", overLimit: "أكبر من 1MB", lowerQuality: " بجودة أقل",
@@ -54,7 +54,7 @@
       videoHint: "Drag the two ends to choose the part. 10 seconds or less works best.",
       animNote: "Animated image: only the first frame is used here. Use the GIF tab to keep it moving.",
       staticImage: "This is a still image. Use the Image tab.",
-      shape: "Sticker shape", fit: "Whole, transparent edges", crop: "Crop to fill",
+      shape: "Sticker shape", fit: "Whole, transparent edges", crop: "Crop to fill", cropPos: "Crop position (or drag the video)",
       quality: "Quality", qualityHint: "Picked automatically. To choose it yourself, show the options and pick a cell (sizes in KB).",
       showOptions: "Show options", staleGrid: "Something changed: quality will be picked automatically.", recommended: "★ = recommended",
       notAvailable: "Not available", overLimit: "Over 1MB", lowerQuality: " at lower quality",
@@ -206,6 +206,9 @@
   .link { border: none; background: none; color: var(--muted); font-size: 12.5px; padding: 4px; display: inline-flex; align-items: center; gap: 5px; }
   .link:hover { color: var(--accent); }
   input[type=text] { width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
+  input[type=range] { width: 100%; margin: 6px 0 0; accent-color: var(--accent); }
+  video.crop { width: 220px; height: 220px; max-height: none; margin-inline: auto; object-fit: cover; cursor: grab; touch-action: none; }
+  video.crop.dragging { cursor: grabbing; }
   input[type=number] { width: 70px; padding: 5px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; direction: ltr; text-align: center; }
   input:focus, select:focus { outline: 2px solid var(--soft); border-color: var(--accent); }
   select { padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; max-width: 100%; }
@@ -514,9 +517,43 @@
         drawWave();
       };
 
+      const crop = { on: false, pos: 0.5, drag: null, listeners: new Set() };
+      const applyCrop = () => {
+        media.classList.toggle("crop", isVideo && crop.on);
+        media.style.objectPosition = isVideo && crop.on ? `${crop.pos * 100}% ${crop.pos * 100}%` : "";
+      };
+      const setCrop = (on, pos) => { crop.on = !!on; crop.pos = pos; applyCrop(); };
+      if (isVideo) {
+        media.addEventListener("pointerdown", (ev) => {
+          if (!crop.on || G.busy || !media.videoWidth || !media.videoHeight) return;
+          const box = media.clientWidth;
+          const scale = Math.max(box / media.videoWidth, box / media.videoHeight);
+          const overX = media.videoWidth * scale - box, overY = media.videoHeight * scale - box;
+          const horiz = overX >= overY;
+          const over = horiz ? overX : overY;
+          if (over < 1) return;
+          crop.drag = { from: horiz ? ev.clientX : ev.clientY, pos: crop.pos, over, horiz };
+          media.setPointerCapture(ev.pointerId);
+          media.classList.add("dragging");
+          ev.preventDefault();
+        });
+        media.addEventListener("pointermove", (ev) => {
+          const d = crop.drag;
+          if (!d) return;
+          const moved = (d.horiz ? ev.clientX : ev.clientY) - d.from;
+          crop.pos = Math.max(0, Math.min(1, d.pos - moved / d.over));
+          applyCrop();
+          crop.listeners.forEach((fn) => fn(crop.pos));
+        });
+        const endCropDrag = () => { crop.drag = null; media.classList.remove("dragging"); };
+        media.addEventListener("pointerup", endCropDrag);
+        media.addEventListener("pointercancel", endCropDrag);
+      }
+
       layout();
       return {
-        el, media, load, clear, stop, play,
+        el, media, load, clear, stop, play, setCrop,
+        onCropDrag: (fn) => crop.listeners.add(fn),
         onChange: (fn) => listeners.add(fn),
         setMuted: (m) => { t.muted = m; media.muted = m; },
         get loaded() { return t.dur > 0; },
@@ -591,9 +628,18 @@
 
     // Shape and quality. Quality is automatic; manual control lives in "More options".
     function makeFormat({ getParams, grid = true, sync = true, still = false }) {
-      const f = { mode: "ajustar", an: null, anKey: null, sel: null };
+      const f = { mode: "ajustar", pos: 0.5, an: null, anKey: null, sel: null };
       const segAjustar = h("button", { textContent: L.fit, class: "on" });
       const segRecortar = h("button", { textContent: L.crop });
+      const posRange = h("input", { type: "range", min: 0, max: 100, step: 1, value: 50 });
+      const posRow = h("div", { style: "display:none;margin-top:10px" }, h("div", { class: "muted" }, L.cropPos), posRange);
+      const shapeMode = () => (f.mode === "recortar" ? { kind: "recortar", x: f.pos, y: f.pos } : f.mode);
+      const shape = () => {
+        posRow.style.display = f.mode === "recortar" ? "" : "none";
+        if (root.activeElement !== posRange) posRange.value = Math.round(f.pos * 100);
+        api.onShape(f.mode === "recortar", f.pos);
+      };
+      posRange.addEventListener("input", () => { f.pos = +posRange.value / 100; shape(); api.onUpdate(); });
       const calcBtn = btn("sec", "sliders", L.showOptions);
       const calcInfo = h("span", { class: "muted" });
       const staleLbl = h("div", { class: "stale", style: "display:none" }, L.staleGrid);
@@ -603,7 +649,7 @@
       syncNum.addEventListener("change", () => { store.set("waas-compensacion-ms", +syncNum.value || 0); api.onUpdate(); });
       const stillChk = h("input", { type: "checkbox", onchange: () => api.onUpdate() });
 
-      const adv = [h("div", { class: "sub" }, L.shape), h("span", { class: "seg" }, segAjustar, segRecortar)];
+      const adv = [h("div", { class: "sub" }, L.shape), h("span", { class: "seg" }, segAjustar, segRecortar), posRow];
       if (grid) adv.push(h("div", { class: "sub" }, L.quality), h("div", { class: "muted" }, L.qualityHint),
         h("div", { class: "row" }, calcBtn, calcInfo), staleLbl, gridHost, selLbl);
       if (sync) adv.push(h("div", { class: "row" }, h("span", { class: "muted" }, L.syncLabel), syncNum));
@@ -615,7 +661,7 @@
         if (!p) return null;
         const v = p.visual;
         const followsAudio = v.kind === "image" || p.fit !== "independiente";
-        return JSON.stringify([v.kind, fileId(v.file), v.start, v.dur, followsAudio ? p.fit : "", followsAudio ? +p.audio.dur.toFixed(3) : "", f.mode]);
+        return JSON.stringify([v.kind, fileId(v.file), v.start, v.dur, followsAudio ? p.fit : "", followsAudio ? +p.audio.dur.toFixed(3) : "", shapeMode()]);
       };
       const fresh = () => !!f.an && f.anKey === key();
       const manual = () => grid && fresh() && !!f.sel;
@@ -649,8 +695,8 @@
         selLbl.textContent = c ? L.chosen(c.side, c.fps, fmtB(c.est)) : L.noneFits;
       };
 
-      segAjustar.addEventListener("click", () => { f.mode = "ajustar"; api.onUpdate(); });
-      segRecortar.addEventListener("click", () => { f.mode = "recortar"; api.onUpdate(); });
+      segAjustar.addEventListener("click", () => { f.mode = "ajustar"; shape(); api.onUpdate(); });
+      segRecortar.addEventListener("click", () => { f.mode = "recortar"; shape(); api.onUpdate(); });
       calcBtn.addEventListener("click", async () => {
         const p = getParams();
         if (!p) return;
@@ -659,7 +705,7 @@
         api.onUpdate();
         try {
           const an = await run("analizar", (signal) => WAAS.analyze({
-            ...p, mode: f.mode, signal,
+            ...p, mode: shapeMode(), signal,
             onProgress: (txt, frac) => { calcInfo.textContent = tr(txt) + " " + Math.round(frac * 100) + "%"; },
           }));
           f.an = an; f.anKey = k;
@@ -675,6 +721,8 @@
       const api = {
         adv,
         onUpdate: () => {},
+        onShape: () => {},
+        setCropPos(p) { f.pos = Math.max(0, Math.min(1, p)); shape(); api.onUpdate(); },
         refresh() {
           const has = !!getParams();
           const stale = !!f.an && !fresh();
@@ -682,7 +730,7 @@
           gridHost.style.opacity = stale ? ".35" : "";
           gridHost.style.pointerEvents = stale ? "none" : "";
           calcBtn.disabled = G.busy || !has;
-          segAjustar.disabled = segRecortar.disabled = G.busy;
+          segAjustar.disabled = segRecortar.disabled = posRange.disabled = G.busy;
           segAjustar.classList.toggle("on", f.mode === "ajustar");
           segRecortar.classList.toggle("on", f.mode === "recortar");
         },
@@ -693,7 +741,7 @@
         async prepare(signal, onProgress) {
           const p = getParams();
           if (manual()) return { an: f.an, side: f.sel.side, fps: f.sel.fps, audio: p.audio, temp: false };
-          const an = await WAAS.analyze({ ...p, mode: f.mode, signal, onProgress });
+          const an = await WAAS.analyze({ ...p, mode: shapeMode(), signal, onProgress });
           if (!an.auto) { WAAS.release(an); throw new Error("Ninguna combinación cabe en 1 MB"); }
           return { an, side: an.auto.side, fps: an.auto.fps, audio: p.audio, temp: true };
         },
@@ -881,6 +929,8 @@
           audio: { file: s.file, start: trimmer.start, dur: trimmer.len }, fit: "repetir",
         } : null),
       });
+      fmt.onShape = (on, pos) => trimmer.setCrop(on, pos);
+      trimmer.onCropDrag((pos) => fmt.setCropPos(pos));
       const trimWrap = h("div", { style: "display:none" }, trimmer.el);
       picker.onPick(async (f) => {
         trimmer.stop();
@@ -1006,6 +1056,8 @@
           return { visual, audio: audio.params, fit: fitSel.value };
         },
       });
+      fmt.onShape = (on, pos) => vTrim.setCrop(on, pos);
+      vTrim.onCropDrag((pos) => fmt.setCropPos(pos));
 
       picker.onPick(async (f) => {
         vTrim.stop();
